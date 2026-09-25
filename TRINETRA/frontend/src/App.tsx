@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { AppLayout } from './layouts/AppLayout';
+import { LoginPage } from './pages/auth/LoginPage';
+import { Officer } from './types';
 
 // Pages
 import { CommandCenter } from './pages/CommandCenter';
@@ -14,14 +16,39 @@ import { CrossCaseIntel } from './pages/cross-case/CrossCaseIntel';
 import { AccessRequests } from './pages/access/AccessRequests';
 import { AuditLogs } from './pages/audit/AuditLogs';
 
+const SESSION_KEY = 'trinetra_officer';
+
 export default function App() {
+  const [officer, setOfficer] = useState<Officer | null>(() => {
+    try {
+      const stored = localStorage.getItem(SESSION_KEY);
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const handleLogin = (o: Officer) => {
+    localStorage.setItem(SESSION_KEY, JSON.stringify(o));
+    setOfficer(o);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(SESSION_KEY);
+    setOfficer(null);
+  };
+
+  if (!officer) {
+    return <LoginPage onLogin={handleLogin} />;
+  }
+
   return (
     <BrowserRouter>
       <Routes>
-        <Route element={<AppLayout />}>
+        <Route element={<AppLayout officer={officer} onLogout={handleLogout} />}>
           <Route path="/" element={<CommandCenter />} />
           <Route path="/cases" element={<CasesList />} />
-          <Route path="/cases/:id" element={<CaseDetails />} />
+          <Route path="/cases/:id" element={<CaseDetails officer={officer} />} />
           <Route path="/network" element={<NetworkAnalysis />} />
           <Route path="/nexus" element={<NexusView />} />
           <Route path="/entities" element={<EntitiesExplorer />} />
