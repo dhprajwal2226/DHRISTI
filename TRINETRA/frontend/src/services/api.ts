@@ -14,6 +14,29 @@ export const api = {
       await delay(300);
       return mockCases.find(c => c.id === id);
     },
+    create: async (caseData: {
+  case_id: string;
+  fir_number: string;
+  title: string;
+  status: string;
+  investigating_unit: string;
+  sensitivity: string;
+  description?: string;
+}) => {
+  const response = await fetch('http://127.0.0.1:8000/api/cases', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(caseData)
+  });
+
+  if (!response.ok) {
+    throw new Error('Failed to create case');
+  }
+
+  return response.json();
+},
     getRelatedEntities: async (caseId: string): Promise<Entity[]> => {
       await delay(400);
       return mockEntities.filter(e => e.relatedCases.includes(caseId));
@@ -74,11 +97,16 @@ export const api = {
       return newRequest;
     }
   },
+audit: {
+  getLogs: async (): Promise<AuditLog[]> => {
+    const response = await fetch('http://127.0.0.1:8000/api/audit-logs');
 
-  audit: {
-    getLogs: async (): Promise<AuditLog[]> => {
-      await delay(300);
-      return mockAuditLogs;
+    if (!response.ok) {
+      throw new Error('Failed to fetch audit logs');
     }
+
+    return response.json();
   }
+}
+  
 };

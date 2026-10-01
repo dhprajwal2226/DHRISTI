@@ -6,6 +6,7 @@ app/auth/__init__.py
 app/cases/__init__.py
 app/core/__init__.py
 app/db/__init__.py
+app/db/database.py
 app/entities/__init__.py
 app/events/__init__.py
 app/evidence_refs/__init__.py

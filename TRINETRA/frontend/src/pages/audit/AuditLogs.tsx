@@ -68,7 +68,7 @@ export function AuditLogs() {
       <div>
         <h2 className="text-3xl font-bold tracking-tight text-white flex items-center gap-3">
           <History className="h-8 w-8 text-slate-400" />
-          Forensic Audit Logs
+           Audit Logs
         </h2>
         <p className="text-slate-400 mt-1">Immutable record of all system access and intelligence queries.</p>
       </div>
