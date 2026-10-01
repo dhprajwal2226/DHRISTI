@@ -1,6 +1,0 @@
-statement_id,timestamp,person_id,case_id,text
-STMT-001,2026-09-17T14:00:00+00:00,PER-005,CASE-101,I was near the market area that evening and did not notice anything unusual until I heard a commotion.
-STMT-002,2026-09-18T10:00:00+00:00,PER-025,CASE-102,"I have seen the same vehicle in this area more than once, but I did not think much of it at the time."
-STMT-003,2026-09-19T10:00:00+00:00,PER-013,CASE-102,I know the individual by sight but have never spoken to him directly.
-STMT-004,2026-09-20T12:00:00+00:00,PER-010,CASE-102,I only became aware of the situation after neighbours mentioned it the following morning.
-STMT-005,2026-09-21T17:00:00+00:00,PER-014,CASE-101,"I cannot be certain of the exact time, but it was after dark."
