@@ -1,0 +1,47 @@
+version: "3.9"
+
+services:
+  # ─── TRINETRA Backend (FastAPI) ───────────────────────────────────────────
+  trinetra-api:
+    build:
+      context: ./TRINETRA/backend
+      dockerfile: Dockerfile
+    container_name: trinetra-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite+aiosqlite:///./trinetra.db
+      - SECRET_KEY=${SECRET_KEY:-dhrishti-nexus-secret-key-change-in-production}
+      - ALGORITHM=HS256
+      - ACCESS_TOKEN_EXPIRE_MINUTES=480
+    volumes:
+      - trinetra-db:/app/data
+    networks:
+      - dhrishti-net
+    restart: unless-stopped
+
+  # ─── TRINETRA Frontend (React/Vite) ──────────────────────────────────────
+  trinetra-frontend:
+    image: node:20-alpine
+    container_name: trinetra-frontend
+    working_dir: /app
+    volumes:
+      - ./TRINETRA/frontend:/app
+      - /app/node_modules
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_URL=http://trinetra-api:8000
+    command: sh -c "npm install && npm run dev -- --host"
+    networks:
+      - dhrishti-net
+    depends_on:
+      - trinetra-api
+    restart: unless-stopped
+
+volumes:
+  trinetra-db:
+
+networks:
+  dhrishti-net:
+    driver: bridge

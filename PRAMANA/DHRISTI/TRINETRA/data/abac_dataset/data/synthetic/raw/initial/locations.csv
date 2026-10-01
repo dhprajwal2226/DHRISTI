@@ -1,0 +1,21 @@
+location_id,name,latitude,longitude,location_type
+LOC-001,Riverside Market,21.131879,79.107477,residential
+LOC-002,Central Bus Depot,21.157452,79.140995,residential
+LOC-003,North Ring Road Junction,21.185406,79.10904,commercial
+LOC-004,Old Textile Mill Compound,21.175256,79.095264,residential
+LOC-005,Lakeview Colony Gate,21.075834,79.123525,transit_hub
+LOC-006,Eastside Rail Yard,21.120267,79.024899,market
+LOC-007,Hilltop Water Tank,21.146249,79.144553,residential
+LOC-008,Greenfield Industrial Estate,21.141589,79.079174,industrial
+LOC-009,Sunrise Apartments,21.205136,79.124107,transit_hub
+LOC-010,West End Petrol Station,21.147139,79.05974,commercial
+LOC-011,City Stadium Parking,21.12985,79.037783,commercial
+LOC-012,Harbor Road Bridge,21.086033,79.017587,transit_hub
+LOC-013,Palm Grove Cinema,21.142635,79.082827,commercial
+LOC-014,Sector 9 Market Complex,21.08213,79.085591,industrial
+LOC-015,Old Fort Junction,21.216154,79.053742,market
+LOC-016,Lotus Nagar Crossing,21.107596,79.092727,market
+LOC-017,Pine Hills Resort Gate,21.180643,79.15655,industrial
+LOC-018,Metro Station Exit 3,21.076185,79.107643,commercial
+LOC-019,Riverside Warehouse Row,21.068103,79.155953,industrial
+LOC-020,Southgate Bus Terminal,21.110359,79.159039,commercial
