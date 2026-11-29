@@ -1,4 +1,0 @@
-case_id,case_number,incident_type,location_id,incident_time,description
-CASE-101,CASE-101,theft,LOC-004,2026-09-14T21:40:00+00:00,Reported theft near Old Textile Mill Compound; synthetic scenario.
-CASE-102,CASE-102,financial_fraud,LOC-010,2026-09-09T10:05:00+00:00,Reported suspicious transfer pattern; synthetic scenario.
-CASE-103,CASE-103,vehicle_related,LOC-009,2026-09-14T21:40:00+00:00,"Reported suspicious vehicle activity; synthetic scenario, same night as CASE-101."

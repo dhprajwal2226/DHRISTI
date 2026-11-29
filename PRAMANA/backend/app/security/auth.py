@@ -50,3 +50,12 @@ def get_current_active_user(current_user: User = Depends(get_current_user)):
     if not current_user.is_active:
         raise HTTPException(status_code=400, detail="Inactive user")
     return current_user
+
+
+def require_roles(*allowed):
+    """Dependency: allow only users whose role is in `allowed`."""
+    def checker(current_user: User = Depends(get_current_active_user)):
+        if current_user.role not in allowed:
+            raise HTTPException(status_code=403, detail="You do not have permission for this action")
+        return current_user
+    return checker

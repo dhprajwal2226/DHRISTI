@@ -27,6 +27,21 @@ class AuditService:
         """
         Creates a persistent audit log record and links it cryptographically to the previous audit log.
         """
+        # SQLite only: take the database writer lock BEFORE reading the audit head, so two
+        # concurrent writers cannot read the same head and fork the hash chain.
+        # We must look at the physical sqlite3 connection's in_transaction flag, not
+        # Session.in_transaction(): in Python's legacy sqlite3 mode a SELECT does not open a
+        # physical transaction, but the first INSERT/UPDATE/DELETE does (and takes the writer
+        # lock). If a transaction is already open, the lock is already held and issuing
+        # BEGIN IMMEDIATE again would fail, so we skip it.
+        # The lock is deliberately NOT released here: it is held until the caller commits or
+        # rolls back, which keeps business changes and their audit row atomic.
+        # NOTE: PostgreSQL concurrency protection is NOT implemented or verified here.
+        if db.get_bind().dialect.name == "sqlite":
+            conn = db.connection()
+            if not conn.connection.dbapi_connection.in_transaction:
+                conn.exec_driver_sql("BEGIN IMMEDIATE")
+
         # Retrieve the last audit event to get previous_hash
         last_log = db.query(AuditLog).order_by(AuditLog.id.desc()).first()
         prev_hash = last_log.current_hash if last_log else "0000000000000000000000000000000000000000000000000000000000000000"
