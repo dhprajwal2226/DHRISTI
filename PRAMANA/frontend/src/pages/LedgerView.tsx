@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
-import { Shield, ArrowLeft, Activity, Link as LinkIcon, Clock, User, CheckCircle, AlertTriangle, Filter, RefreshCw, Check } from 'lucide-react';
+import { Shield, ArrowLeft, Activity, Link as LinkIcon, Clock, User, CheckCircle, AlertTriangle, Filter, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { formatApiDateTime } from '../lib/utils';
 
 const LedgerView = () => {
   const navigate = useNavigate();
@@ -198,7 +199,7 @@ const LedgerView = () => {
                   <tr key={log.id} className="hover:bg-slate-800/50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-slate-400 flex items-center">
                       <Clock className="w-3.5 h-3.5 mr-2 text-slate-500" />
-                      {new Date(log.timestamp).toLocaleString()}
+                      {formatApiDateTime(log.timestamp)}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${

@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Upload, CheckCircle, AlertTriangle, FileWarning, PlusCircle, Link as LinkIcon, Database, Clock, XCircle, CheckCircle2, Play } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { CDRForm, FinancialForm, CCTVForm, VehicleForm, LocationForm, StatementForm, ITForm } from '../components/DataCollectionForms';
+import { formatApiDateTime } from '../lib/utils';
 
 const CaseDetails = () => {
   const { caseId } = useParams();
@@ -328,7 +329,7 @@ const CaseDetails = () => {
                   FIR Pending SI Review & Approval
                 </h3>
                 <p className="text-xs text-slate-400 mt-1">
-                  Submitted by officer on {new Date(caseData.submitted_at || caseData.date_of_registration).toLocaleString()}. Investigation features remain locked until approved by Station Officer.
+                  Submitted by officer on {formatApiDateTime(caseData.submitted_at || caseData.date_of_registration)}. Investigation features remain locked until approved by Station Officer.
                 </p>
               </div>
               <div className="flex items-center space-x-3">
@@ -483,7 +484,7 @@ const CaseDetails = () => {
                       </div>
                       <div>
                         <p className="text-slate-500 mb-1">Date of Registration</p>
-                        <p className="font-medium text-white">{new Date(caseData.date_of_registration).toLocaleString()}</p>
+                        <p className="font-medium text-white">{formatApiDateTime(caseData.date_of_registration)}</p>
                       </div>
                       <div>
                         <p className="text-slate-500 mb-1">Offence Sections</p>
@@ -669,7 +670,7 @@ const CaseDetails = () => {
                       {caseLogs.map((log) => (
                         <div key={log.id} className="pl-6 relative">
                           <div className="absolute w-3 h-3 bg-blue-500 rounded-full -left-[6.5px] top-1"></div>
-                          <p className="text-xs text-slate-400 mb-1">{new Date(log.timestamp).toLocaleString()}</p>
+                          <p className="text-xs text-slate-400 mb-1">{formatApiDateTime(log.timestamp)}</p>
                           <p className="text-sm font-medium text-white">{log.action}</p>
                           <p className="text-xs text-slate-500">By User ID: {log.user_id || log.officer_id}</p>
                           <p className="text-xs text-slate-400 mt-1">{log.details || log.description}</p>

@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Shield, ArrowLeft, Search, Clock, CheckCircle2, XCircle, FileText, CheckCircle, AlertTriangle, ShieldCheck, Database, Users, ShieldAlert, LogOut } from 'lucide-react';
+import { Shield, ArrowLeft, Search, Clock, CheckCircle2, XCircle, FileText, ShieldCheck, Database, Users, ShieldAlert } from 'lucide-react';
+import { formatApiDate, formatApiDateTime } from '../lib/utils';
 
 const SIApprovals = () => {
   const [cases, setCases] = useState<any[]>([]);
@@ -400,7 +401,7 @@ const SIApprovals = () => {
                         {fir.offence_sections || 'Not specified'}
                       </td>
                       <td className="px-6 py-4 text-slate-300 text-xs">
-                        {new Date(fir.date_of_registration).toLocaleDateString()}
+                        {formatApiDate(fir.date_of_registration)}
                       </td>
                       <td className="px-6 py-4">
                         {renderStatusBadge(fir.fir_status)}
@@ -487,7 +488,7 @@ const SIApprovals = () => {
                 </div>
                 <div>
                   <p className="text-xs text-slate-500 uppercase font-semibold">Date Registered</p>
-                  <p className="font-semibold text-white">{new Date(selectedFir.date_of_registration).toLocaleString()}</p>
+                  <p className="font-semibold text-white">{formatApiDateTime(selectedFir.date_of_registration)}</p>
                 </div>
                 <div className="col-span-2">
                   <p className="text-xs text-slate-500 uppercase font-semibold">Offence / IPC Sections</p>
