@@ -1,3 +1,10 @@
 __pycache__/
 *.pyc
 .env
+.DS_Store
+__MACOSX/
+node_modules/
+dist/
+venv/
+.venv/
+*.egg-info/
