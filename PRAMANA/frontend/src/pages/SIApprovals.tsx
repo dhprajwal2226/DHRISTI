@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, ArrowLeft, Search, Clock, CheckCircle2, XCircle, FileText, ShieldCheck, Database, Users, ShieldAlert } from 'lucide-react';
 import { formatApiDate, formatApiDateTime } from '../lib/utils';
+import { getCurrentRole, canApproveOrReject, canViewAuditLogs, readApiError, authHeaders, API_BASE, NETWORK_ERROR_MESSAGE } from '../lib/auth';
 
 const SIApprovals = () => {
   const [cases, setCases] = useState<any[]>([]);
@@ -9,20 +10,27 @@ const SIApprovals = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFir, setSelectedFir] = useState<any | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
+  const [loadError, setLoadError] = useState('');
   const navigate = useNavigate();
+
+  // UI visibility only; the backend enforces every permission.
+  const role = getCurrentRole();
+  const showApprove = canApproveOrReject(role);
+  const showAudit = canViewAuditLogs(role);
 
   const fetchCases = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch('http://localhost:8000/cases/', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await fetch(`${API_BASE}/cases/`, { headers: authHeaders() });
       if (res.ok) {
         const data = await res.json();
         setCases(data);
+        setLoadError('');
+      } else {
+        setLoadError(await readApiError(res, 'Could not load FIRs'));
       }
     } catch (e) {
       console.error(e);
+      setLoadError(NETWORK_ERROR_MESSAGE);
     }
   };
 
@@ -42,8 +50,7 @@ const SIApprovals = () => {
         fetchCases();
         alert('✓ FIR Approved Successfully! Audit event recorded.');
       } else {
-        const err = await res.json();
-        alert(`Approval failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Approval failed: ${await readApiError(res, 'Approval failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR approval');
@@ -68,8 +75,7 @@ const SIApprovals = () => {
         fetchCases();
         alert('FIR has been REJECTED.');
       } else {
-        const err = await res.json();
-        alert(`Rejection failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Rejection failed: ${await readApiError(res, 'Rejection failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR rejection');
@@ -178,10 +184,12 @@ const SIApprovals = () => {
               <ShieldAlert className="w-5 h-5" />
               <span>Evidence</span>
             </button>
-            <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
-              <Users className="w-5 h-5" />
-              <span>Audit Logs</span>
-            </button>
+            {showAudit && (
+              <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
+                <Users className="w-5 h-5" />
+                <span>Audit Logs</span>
+              </button>
+            )}
           </nav>
         </div>
         
@@ -221,6 +229,17 @@ const SIApprovals = () => {
         </header>
 
         <div className="p-4 lg:p-8 max-w-7xl mx-auto">
+          {loadError && (
+            <div role="alert" className="bg-red-950/40 border border-red-800/60 text-red-300 rounded-lg px-4 py-3 mb-6 text-sm flex items-start justify-between gap-3">
+              <p className="whitespace-pre-line">{loadError}</p>
+              <button onClick={() => fetchCases()} className="text-xs underline flex-shrink-0">Retry</button>
+            </div>
+          )}
+          {!showApprove && (
+            <div className="bg-slate-900 border border-slate-800 text-slate-400 rounded-lg px-4 py-3 mb-6 text-xs">
+              Your role can view FIRs here but cannot approve or reject them. Only a Station Officer or Department Supervisor can.
+            </div>
+          )}
           {/* Header Title & Summary */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
             <div>
@@ -408,7 +427,7 @@ const SIApprovals = () => {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex items-center justify-end space-x-2">
-                          {(fir.fir_status === 'PENDING_SI_APPROVAL' || fir.fir_status === 'SUBMITTED') && (
+                          {showApprove && (fir.fir_status === 'PENDING_SI_APPROVAL' || fir.fir_status === 'SUBMITTED') && (
                             <>
                               <button 
                                 onClick={() => handleApproveFir(fir.id)}
@@ -425,12 +444,14 @@ const SIApprovals = () => {
                               </button>
                             </>
                           )}
-                          <button 
-                            onClick={() => setSelectedFir(fir)}
-                            className="bg-yellow-600/80 hover:bg-yellow-500 text-slate-950 font-bold px-2.5 py-1.5 rounded text-xs transition-colors"
-                          >
-                            Review
-                          </button>
+                          {showApprove && (
+                            <button
+                              onClick={() => setSelectedFir(fir)}
+                              className="bg-yellow-600/80 hover:bg-yellow-500 text-slate-950 font-bold px-2.5 py-1.5 rounded text-xs transition-colors"
+                            >
+                              Review
+                            </button>
+                          )}
                           <button 
                             onClick={() => navigate(`/cases/${fir.id}`)}
                             className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1.5 rounded text-xs font-medium transition-colors"
@@ -542,6 +563,7 @@ const SIApprovals = () => {
               >
                 View Full Investigation Page
               </button>
+              {showApprove && (
               <div className="flex space-x-3">
                 <button 
                   onClick={() => handleRejectFir(selectedFir.id)} 
@@ -556,6 +578,7 @@ const SIApprovals = () => {
                   APPROVE FIR
                 </button>
               </div>
+              )}
             </div>
           </div>
         </div>

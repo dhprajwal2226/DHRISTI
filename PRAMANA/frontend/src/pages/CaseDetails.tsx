@@ -3,7 +3,12 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Upload, CheckCircle, AlertTriangle, FileWarning, PlusCircle, Link as LinkIcon, Database, Clock, XCircle, CheckCircle2, Play } from 'lucide-react';
 import { Modal } from '../components/Modal';
 import { CDRForm, FinancialForm, CCTVForm, VehicleForm, LocationForm, StatementForm, ITForm } from '../components/DataCollectionForms';
+import RecordsPanel, { type CaseRecords } from '../components/RecordsPanel';
 import { formatApiDateTime } from '../lib/utils';
+import {
+  API_BASE, authHeaders, readApiError, NETWORK_ERROR_MESSAGE, getCurrentRole,
+  canApproveOrReject, canStartInvestigation, canArchiveEvidence, canVerifyIntegrity, canViewAuditLogs
+} from '../lib/auth';
 
 const CaseDetails = () => {
   const { caseId } = useParams();
@@ -12,6 +17,18 @@ const CaseDetails = () => {
   const [evidenceList, setEvidenceList] = useState<any[]>([]);
   const [ledgerLogs, setLedgerLogs] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState('overview');
+  const [loadError, setLoadError] = useState('');
+  const [records, setRecords] = useState<CaseRecords | null>(null);
+  const [recordsLoading, setRecordsLoading] = useState(true);
+  const [recordsError, setRecordsError] = useState('');
+
+  // UI visibility only; the backend enforces every permission.
+  const role = getCurrentRole();
+  const showApprove = canApproveOrReject(role);
+  const showStart = canStartInvestigation(role);
+  const showArchive = canArchiveEvidence(role);
+  const showVerify = canVerifyIntegrity(role);
+  const showAudit = canViewAuditLogs(role);
   
   // Upload State
   const [file, setFile] = useState<File | null>(null);
@@ -27,34 +44,53 @@ const CaseDetails = () => {
   // Modal State
   const [modalType, setModalType] = useState<string | null>(null);
 
+  const fetchRecords = async () => {
+    setRecordsLoading(true);
+    try {
+      const res = await fetch(`${API_BASE}/cases/${caseId}/records`, { headers: authHeaders() });
+      if (res.ok) {
+        setRecords(await res.json());
+        setRecordsError('');
+      } else {
+        setRecordsError(await readApiError(res, 'Could not load records'));
+      }
+    } catch (e) {
+      setRecordsError(NETWORK_ERROR_MESSAGE);
+    } finally {
+      setRecordsLoading(false);
+    }
+  };
+
+  // Single refresh used on load and after every successful action / record save.
   const fetchCaseDetails = async () => {
     try {
-      const token = localStorage.getItem('token');
-      
-      const res = await fetch(`http://localhost:8000/cases/${caseId}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const headers = authHeaders();
+
+      const res = await fetch(`${API_BASE}/cases/${caseId}`, { headers });
       if (res.ok) {
         setCaseData(await res.json());
+        setLoadError('');
+      } else {
+        setLoadError(await readApiError(res, 'Could not load this case'));
       }
 
-      const evRes = await fetch(`http://localhost:8000/cases/${caseId}/evidence`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const evRes = await fetch(`${API_BASE}/cases/${caseId}/evidence`, { headers });
       if (evRes.ok) {
         setEvidenceList(await evRes.json());
       }
-      
-      const lgRes = await fetch('http://localhost:8000/audit-logs', {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      if (lgRes.ok) {
-        const logs = await lgRes.json();
-        setLedgerLogs(logs);
+
+      // Audit logs are Supervisor/Admin only on the backend; skip the call for other roles.
+      if (showAudit) {
+        const lgRes = await fetch(`${API_BASE}/audit-logs`, { headers });
+        if (lgRes.ok) {
+          setLedgerLogs(await lgRes.json());
+        }
       }
     } catch (e) {
       console.error(e);
+      setLoadError(NETWORK_ERROR_MESSAGE);
     }
+    await fetchRecords();
   };
 
   useEffect(() => {
@@ -72,8 +108,7 @@ const CaseDetails = () => {
         fetchCaseDetails();
         alert('✓ FIR Approved Successfully! Investigation can now begin.');
       } else {
-        const err = await res.json();
-        alert(`Approval failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Approval failed: ${await readApiError(res, 'Approval failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR approval');
@@ -98,8 +133,7 @@ const CaseDetails = () => {
         fetchCaseDetails();
         alert('FIR has been REJECTED.');
       } else {
-        const err = await res.json();
-        alert(`Rejection failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Rejection failed: ${await readApiError(res, 'Rejection failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR rejection');
@@ -117,8 +151,7 @@ const CaseDetails = () => {
         fetchCaseDetails();
         alert('✓ Investigation Activated! Data collection and evidence collection tools are now available.');
       } else {
-        const err = await res.json();
-        alert(`Start Investigation failed: ${err.detail || 'Error'}`);
+        alert(`Start Investigation failed: ${await readApiError(res, 'Start Investigation failed')}`);
       }
     } catch (e) {
       alert('Network error during starting investigation');
@@ -156,9 +189,7 @@ const CaseDetails = () => {
         setDescription('');
         fetchCaseDetails();
       } else {
-        const errorData = await res.json();
-        const msg = typeof errorData.detail === 'object' ? errorData.detail.message : errorData.detail;
-        setUploadError(msg || 'Upload failed');
+        setUploadError(await readApiError(res, 'Upload failed'));
       }
     } catch (e) {
       setUploadError('Network error during upload');
@@ -174,17 +205,17 @@ const CaseDetails = () => {
           'Authorization': `Bearer ${token}`
         }
       });
-      const data = await res.json();
-      if (res.ok) {
-        if (data.status === 'VERIFIED' || data.verified) {
-          alert(`✓ INTEGRITY VERIFIED\nEvidence ID: ${data.evidence_id}\nSHA-256 Hash: ${data.stored_hash}`);
-        } else {
-          alert(`⚠️ INTEGRITY VIOLATION DETECTED!\nEvidence ID: ${data.evidence_id}\nStored Hash: ${data.stored_hash}\nCalculated Hash: ${data.calculated_hash}`);
-        }
-        fetchCaseDetails();
-      } else {
-        alert(`Verification Failed: ${data.detail || 'Unknown error'}`);
+      if (!res.ok) {
+        alert(`Verification Failed: ${await readApiError(res, 'Verification failed')}`);
+        return;
       }
+      const data = await res.json();
+      if (data.status === 'VERIFIED' || data.verified) {
+        alert(`✓ INTEGRITY VERIFIED\nEvidence ID: ${data.evidence_id}\nSHA-256 Hash: ${data.stored_hash}`);
+      } else {
+        alert(`⚠️ INTEGRITY VIOLATION DETECTED!\nEvidence ID: ${data.evidence_id}\nStored Hash: ${data.stored_hash}\nCalculated Hash: ${data.calculated_hash}`);
+      }
+      fetchCaseDetails();
     } catch (e) {
       alert('Network error during verification');
     }
@@ -199,17 +230,17 @@ const CaseDetails = () => {
           'Authorization': `Bearer ${token}`
         }
       });
-      const data = await res.json();
-      if (res.ok) {
-        if (data.verified) {
-          alert(`✓ CASE DATA INTEGRITY VERIFIED\nCase ID: ${data.case_id}\nStored Hash matches current record representation.`);
-        } else {
-          alert(`⚠️ CASE DATA INTEGRITY VIOLATION DETECTED!\nCase ID: ${data.case_id}\nStored Hash: ${data.stored_hash}\nCalculated Record Hash: ${data.calculated_hash}`);
-        }
-        fetchCaseDetails();
-      } else {
-        alert(`Case Verification Failed: ${data.detail || 'Unknown error'}`);
+      if (!res.ok) {
+        alert(`Case Verification Failed: ${await readApiError(res, 'Case verification failed')}`);
+        return;
       }
+      const data = await res.json();
+      if (data.verified) {
+        alert(`✓ CASE DATA INTEGRITY VERIFIED\nCase ID: ${data.case_id}\nStored Hash matches current record representation.`);
+      } else {
+        alert(`⚠️ CASE DATA INTEGRITY VIOLATION DETECTED!\nCase ID: ${data.case_id}\nStored Hash: ${data.stored_hash}\nCalculated Record Hash: ${data.calculated_hash}`);
+      }
+      fetchCaseDetails();
     } catch (e) {
       alert('Network error during case verification');
     }
@@ -228,13 +259,38 @@ const CaseDetails = () => {
       if (res.ok) {
         alert('Evidence archived successfully');
         fetchCaseDetails();
+      } else {
+        alert(`Archive failed: ${await readApiError(res, 'Archive failed')}`);
       }
     } catch (e) {
       alert('Network error during archive');
     }
   };
 
-  if (!caseData) return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white">Loading...</div>;
+  // Called by all seven record forms after the backend confirmed the save.
+  const handleRecordSaved = () => {
+    setModalType(null);
+    fetchCaseDetails();
+  };
+
+  if (!caseData) {
+    if (loadError) {
+      return (
+        <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+          <div role="alert" className="max-w-md w-full bg-slate-900 border border-red-800/60 rounded-xl p-6 text-center space-y-4">
+            <AlertTriangle className="w-10 h-10 text-red-400 mx-auto" />
+            <h2 className="text-white font-bold text-lg">Could not load this case</h2>
+            <p className="text-sm text-red-300 whitespace-pre-line">{loadError}</p>
+            <div className="flex justify-center space-x-3">
+              <button onClick={() => navigate('/')} className="px-4 py-2 text-sm text-slate-300 hover:text-white border border-slate-700 rounded-lg transition-colors">Back to Dashboard</button>
+              <button onClick={() => { setLoadError(''); fetchCaseDetails(); }} className="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors">Retry</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white">Loading...</div>;
+  }
 
   const isInvestigationAllowed = caseData.fir_status === 'APPROVED' || caseData.fir_status === 'INVESTIGATION_ACTIVE';
   const activeEvidenceCount = evidenceList.filter(e => e.status === 'ACTIVE').length;
@@ -319,6 +375,13 @@ const CaseDetails = () => {
 
       <div className="max-w-7xl mx-auto p-4 lg:p-8">
 
+        {loadError && (
+          <div role="alert" className="bg-red-950/40 border border-red-800/60 text-red-300 rounded-lg px-4 py-3 mb-6 text-sm flex items-start justify-between gap-3">
+            <p className="whitespace-pre-line">Could not refresh case data: {loadError}</p>
+            <button onClick={() => fetchCaseDetails()} className="text-xs underline flex-shrink-0">Retry</button>
+          </div>
+        )}
+
         {/* SI Review Banner if Pending */}
         {(caseData.fir_status === 'PENDING_SI_APPROVAL' || caseData.fir_status === 'SUBMITTED') && (
           <div className="bg-slate-900 border border-yellow-700/60 rounded-xl p-5 mb-6 bg-yellow-950/20">
@@ -332,6 +395,10 @@ const CaseDetails = () => {
                   Submitted by officer on {formatApiDateTime(caseData.submitted_at || caseData.date_of_registration)}. Investigation features remain locked until approved by Station Officer.
                 </p>
               </div>
+              {!showApprove && (
+                <p className="text-xs text-yellow-300/80">Awaiting review by a Station Officer or Department Supervisor.</p>
+              )}
+              {showApprove && (
               <div className="flex items-center space-x-3">
                 <button 
                   onClick={() => setShowRejectInput(!showRejectInput)} 
@@ -346,9 +413,10 @@ const CaseDetails = () => {
                   APPROVE FIR
                 </button>
               </div>
+              )}
             </div>
 
-            {showRejectInput && (
+            {showApprove && showRejectInput && (
               <div className="mt-4 pt-4 border-t border-slate-800 flex flex-col md:flex-row gap-3">
                 <input 
                   type="text" 
@@ -380,13 +448,17 @@ const CaseDetails = () => {
                 Click below to formally start active investigation and open evidence & data collection modules.
               </p>
             </div>
-            <button 
-              onClick={handleStartInvestigation}
-              className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-sm transition-colors shadow-lg shadow-blue-900/30 flex items-center justify-center space-x-2"
-            >
-              <Play className="w-4 h-4 fill-white" />
-              <span>START INVESTIGATION</span>
-            </button>
+            {showStart ? (
+              <button
+                onClick={handleStartInvestigation}
+                className="px-5 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-bold text-sm transition-colors shadow-lg shadow-blue-900/30 flex items-center justify-center space-x-2"
+              >
+                <Play className="w-4 h-4 fill-white" />
+                <span>START INVESTIGATION</span>
+              </button>
+            ) : (
+              <p className="text-xs text-slate-400">The assigned Investigating Officer, Station Officer or Supervisor can start the investigation.</p>
+            )}
           </div>
         )}
 
@@ -422,6 +494,12 @@ const CaseDetails = () => {
                   Evidence Collection
                 </button>
                 <button 
+                  onClick={() => setActiveTab('records')}
+                  className={`flex-1 py-3 px-4 text-sm font-medium text-center border-b-2 transition-colors ${activeTab === 'records' ? 'border-blue-500 text-blue-400 bg-slate-800/50' : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800/30'}`}
+                >
+                  Records
+                </button>
+                <button
                   onClick={() => setActiveTab('timeline')}
                   className={`flex-1 py-3 px-4 text-sm font-medium text-center border-b-2 transition-colors ${activeTab === 'timeline' ? 'border-blue-500 text-blue-400 bg-slate-800/50' : 'border-transparent text-slate-400 hover:text-white hover:bg-slate-800/30'}`}
                 >
@@ -434,13 +512,15 @@ const CaseDetails = () => {
                   <div className="space-y-6">
                     <div className="flex justify-between items-center border-b border-slate-800 pb-2">
                       <h3 className="text-lg font-semibold text-white">FIR Details & Legal Summary</h3>
-                      <button 
-                        onClick={handleVerifyCaseIntegrity}
-                        className="bg-blue-900/40 hover:bg-blue-900/60 text-blue-400 border border-blue-800/50 px-3 py-1.5 rounded text-xs font-semibold flex items-center transition-colors"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5 mr-1.5" />
-                        Verify Case Data Integrity
-                      </button>
+                      {showVerify && (
+                        <button
+                          onClick={handleVerifyCaseIntegrity}
+                          className="bg-blue-900/40 hover:bg-blue-900/60 text-blue-400 border border-blue-800/50 px-3 py-1.5 rounded text-xs font-semibold flex items-center transition-colors"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5 mr-1.5" />
+                          Verify Case Data Integrity
+                        </button>
+                      )}
                     </div>
 
                     {/* Data Integrity Banner */}
@@ -560,20 +640,24 @@ const CaseDetails = () => {
                                   <span className="truncate" title={ev.sha256_hash}>SHA256: {ev.sha256_hash}</span>
                                 </div>
                                 <div className="flex space-x-2">
-                                  <button 
-                                    onClick={() => handleVerify(ev.id)}
-                                    className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center"
-                                  >
-                                    <CheckCircle className="w-3.5 h-3.5 mr-1" />
-                                    Verify Integrity
-                                  </button>
-                                  <button 
-                                    onClick={() => navigate('/ledger')}
-                                    className="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-3 py-1.5 rounded text-xs font-medium transition-colors"
-                                  >
-                                    View Ledger
-                                  </button>
-                                  {ev.status === 'ACTIVE' && (
+                                  {showVerify && (
+                                    <button
+                                      onClick={() => handleVerify(ev.id)}
+                                      className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-1.5 rounded text-xs font-semibold transition-colors flex items-center"
+                                    >
+                                      <CheckCircle className="w-3.5 h-3.5 mr-1" />
+                                      Verify Integrity
+                                    </button>
+                                  )}
+                                  {showAudit && (
+                                    <button
+                                      onClick={() => navigate('/ledger')}
+                                      className="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 px-3 py-1.5 rounded text-xs font-medium transition-colors"
+                                    >
+                                      View Ledger
+                                    </button>
+                                  )}
+                                  {showArchive && ev.status === 'ACTIVE' && (
                                     <button 
                                       onClick={() => handleArchive(ev.id)}
                                       className="bg-red-900/20 hover:bg-red-900/40 text-red-400 border border-red-900/50 px-3 py-1.5 rounded text-xs font-medium transition-colors ml-auto"
@@ -658,7 +742,17 @@ const CaseDetails = () => {
                   </div>
                 )}
                 
-                {activeTab === 'timeline' && (
+                {activeTab === 'records' && (
+                  <RecordsPanel records={records} loading={recordsLoading} error={recordsError} />
+                )}
+
+                {activeTab === 'timeline' && !showAudit && (
+                  <p className="text-sm text-slate-400">
+                    The audit timeline is available to Department Supervisors and System Administrators.
+                  </p>
+                )}
+
+                {activeTab === 'timeline' && showAudit && (
                   <div className="space-y-4">
                     <p className="text-xs text-slate-500 italic">Audit timeline loaded from blockchain / PostgreSQL ledger...</p>
                     <div className="relative border-l border-slate-700 ml-3 space-y-6">
@@ -727,31 +821,31 @@ const CaseDetails = () => {
       </div>
       
       <Modal isOpen={modalType === 'CDR'} onClose={() => setModalType(null)} title="Add CDR Record">
-        <CDRForm caseId={parseInt(caseId!)} onSuccess={() => setModalType(null)} onCancel={() => setModalType(null)} />
+        <CDRForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
 
       <Modal isOpen={modalType === 'Financial'} onClose={() => setModalType(null)} title="Add Financial Record">
-        <FinancialForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <FinancialForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
 
       <Modal isOpen={modalType === 'IT-1/IT-2'} onClose={() => setModalType(null)} title="Add IT Record">
-        <ITForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <ITForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
       
       <Modal isOpen={modalType === 'CCTV'} onClose={() => setModalType(null)} title="Add CCTV Record">
-        <CCTVForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <CCTVForm caseId={parseInt(caseId!)} evidenceOptions={evidenceList} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
 
       <Modal isOpen={modalType === 'Vehicle'} onClose={() => setModalType(null)} title="Add Vehicle Record">
-        <VehicleForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <VehicleForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
 
       <Modal isOpen={modalType === 'Location'} onClose={() => setModalType(null)} title="Add Location Record">
-        <LocationForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <LocationForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
 
       <Modal isOpen={modalType === 'Statement'} onClose={() => setModalType(null)} title="Add Statement">
-        <StatementForm caseId={parseInt(caseId!)} onSuccess={() => { setModalType(null); fetchCaseDetails(); }} onCancel={() => setModalType(null)} />
+        <StatementForm caseId={parseInt(caseId!)} onSuccess={handleRecordSaved} onCancel={() => setModalType(null)} />
       </Modal>
     </div>
   );

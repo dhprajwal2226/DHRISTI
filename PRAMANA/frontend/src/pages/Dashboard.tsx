@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, LogOut, FileText, Database, ShieldAlert, Users, PlusCircle, Search, Clock, CheckCircle2, XCircle, ArrowRight, ShieldCheck } from 'lucide-react';
 import { formatApiDate, formatApiDateTime, formatLocalInput } from '../lib/utils';
+import { getCurrentRole, canApproveOrReject, canViewAuditLogs, readApiError } from '../lib/auth';
 
 const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   const [cases, setCases] = useState<any[]>([]);
@@ -23,6 +24,11 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
+
+  // UI visibility only; the backend enforces every permission.
+  const role = getCurrentRole();
+  const showApprove = canApproveOrReject(role);
+  const showAudit = canViewAuditLogs(role);
 
   const fetchCases = async () => {
     try {
@@ -144,8 +150,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         fetchCases();
         alert('✓ FIR Approved Successfully! Investigation can now begin.');
       } else {
-        const err = await res.json();
-        alert(`Approval failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Approval failed: ${await readApiError(res, 'Approval failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR approval');
@@ -170,8 +175,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         fetchCases();
         alert('FIR status updated to REJECTED.');
       } else {
-        const err = await res.json();
-        alert(`Rejection failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Rejection failed: ${await readApiError(res, 'Rejection failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR rejection');
@@ -246,6 +250,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               <Database className="w-5 h-5" />
               <span>Dashboard</span>
             </button>
+            {showApprove && (
             <button onClick={() => navigate('/approvals')} className="w-full flex items-center justify-between px-3 py-2 text-yellow-400 hover:bg-yellow-950/20 rounded-lg font-medium transition-colors">
               <div className="flex items-center space-x-3">
                 <ShieldCheck className="w-5 h-5 text-yellow-400" />
@@ -257,6 +262,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                 </span>
               )}
             </button>
+            )}
             <button onClick={() => navigate('/cases')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
               <FileText className="w-5 h-5" />
               <span>All FIRs / Cases</span>
@@ -265,10 +271,12 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               <ShieldAlert className="w-5 h-5" />
               <span>Evidence</span>
             </button>
-            <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
-              <Users className="w-5 h-5" />
-              <span>Audit Logs</span>
-            </button>
+            {showAudit && (
+              <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
+                <Users className="w-5 h-5" />
+                <span>Audit Logs</span>
+              </button>
+            )}
           </nav>
         </div>
         
@@ -350,7 +358,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
           </div>
 
           {/* SI Approval Review Section */}
-          {pendingFirs.length > 0 && (
+          {showApprove && pendingFirs.length > 0 && (
             <div className="bg-slate-900 border border-yellow-800/60 rounded-xl p-5 mb-8 bg-yellow-950/10">
               <div className="flex items-center justify-between mb-4 border-b border-yellow-800/40 pb-3">
                 <div className="flex items-center space-x-2">
@@ -507,7 +515,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
       )}
 
       {/* SI Review Modal */}
-      {showReviewModal && (
+      {showApprove && showReviewModal && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
           <div className="bg-slate-900 border border-yellow-800/60 rounded-xl w-full max-w-2xl overflow-hidden">
             <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-yellow-950/30">
