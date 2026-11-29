@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Shield } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { API_BASE, readApiError, NETWORK_ERROR_MESSAGE } from '../lib/auth';
 
 const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   const [officerId, setOfficerId] = useState('');
@@ -9,35 +10,54 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   const [otp, setOtp] = useState('');
   const [step, setStep] = useState(1);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
+  const [demoOtp, setDemoOtp] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   
   const navigate = useNavigate();
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Step 1: validate credentials and request an OTP. Also used to request a fresh OTP.
+  const requestOtp = async (isResend: boolean) => {
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    setInfo('');
     try {
-      const res = await fetch('http://localhost:8000/auth/login', {
+      const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ officer_id: officerId, mobile_number: mobileNumber, password })
       });
       if (res.ok) {
         const data = await res.json();
-        // DEMO: Display mock OTP
-        alert("DEMO MODE - " + data.message + "\nYour OTP is: " + data.mock_otp);
+        // The backend only returns mock_otp in demo mode; never show anything otherwise.
+        setDemoOtp(typeof data?.mock_otp === 'string' && data.mock_otp.trim() ? data.mock_otp : '');
+        setOtp('');
         setStep(2);
-        setError('');
+        if (isResend) setInfo('A new OTP has been requested.');
       } else {
-        setError('Invalid credentials. Please try again.');
+        setError(await readApiError(res, 'Login failed'));
       }
     } catch (err) {
-      setError('Connection error.');
+      setError(NETWORK_ERROR_MESSAGE);
+    } finally {
+      setSubmitting(false);
     }
+  };
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    requestOtp(false);
   };
 
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+    setError('');
+    setInfo('');
     try {
-      const res = await fetch('http://localhost:8000/auth/verify-otp', {
+      const res = await fetch(`${API_BASE}/auth/verify-otp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ officer_id: officerId, otp_code: otp })
@@ -48,10 +68,12 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         setAuth(true);
         navigate('/');
       } else {
-        setError('Invalid OTP.');
+        setError(await readApiError(res, 'OTP verification failed'));
       }
     } catch (err) {
-      setError('Connection error.');
+      setError(NETWORK_ERROR_MESSAGE);
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -69,8 +91,13 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         
         <div className="p-8">
           {error && (
-            <div className="bg-red-900/50 border border-red-500/50 text-red-200 px-4 py-3 rounded-lg mb-6 text-sm">
+            <div role="alert" className="bg-red-900/50 border border-red-500/50 text-red-200 px-4 py-3 rounded-lg mb-6 text-sm whitespace-pre-line">
               {error}
+            </div>
+          )}
+          {info && (
+            <div className="bg-blue-900/30 border border-blue-500/40 text-blue-200 px-4 py-3 rounded-lg mb-6 text-sm">
+              {info}
             </div>
           )}
 
@@ -111,9 +138,10 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               </div>
               <button 
                 type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800"
+                disabled={submitting}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 disabled:opacity-50"
               >
-                Continue
+                {submitting ? 'Please wait...' : 'Continue'}
               </button>
             </form>
           ) : (
@@ -121,6 +149,11 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               <div className="text-center mb-6">
                 <p className="text-slate-300 text-sm">Enter the 6-digit OTP sent to your registered mobile number.</p>
               </div>
+              {demoOtp && (
+                <div className="bg-yellow-900/30 border border-yellow-600/50 text-yellow-200 px-4 py-3 rounded-lg text-sm text-center">
+                  DEMO MODE - your OTP is <span className="font-mono font-bold tracking-widest">{demoOtp}</span>
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-slate-300 mb-1 text-center">OTP Code</label>
                 <input 
@@ -135,13 +168,22 @@ const Login = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               </div>
               <button 
                 type="submit"
-                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800"
+                disabled={submitting}
+                className="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2.5 rounded-lg transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 focus:ring-offset-slate-800 disabled:opacity-50"
               >
-                Verify OTP
+                {submitting ? 'Verifying...' : 'Verify OTP'}
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => requestOtp(true)}
+                className="w-full text-blue-400 hover:text-blue-300 text-sm font-medium transition-colors disabled:opacity-50"
+              >
+                Request a new OTP
               </button>
               <button 
                 type="button"
-                onClick={() => setStep(1)}
+                onClick={() => { setStep(1); setError(''); setInfo(''); setDemoOtp(''); }}
                 className="w-full text-slate-400 hover:text-white text-sm font-medium transition-colors"
               >
                 Change Mobile Number

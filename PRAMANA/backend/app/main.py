@@ -35,8 +35,12 @@ app.include_router(records.router)
 app.include_router(integration.router)
 app.include_router(audit.router)
 
-from app.models.domain import AuditLog
+from app.models.domain import AuditLog, User, RoleEnum
+from app.security.auth import require_roles
 
 @app.get("/audit-logs")
-def get_all_audit_logs(db: Session = Depends(get_db)):
+def get_all_audit_logs(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles(RoleEnum.SUPERVISOR, RoleEnum.ADMIN)),
+):
     return db.query(AuditLog).order_by(AuditLog.id.desc()).all()

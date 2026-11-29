@@ -260,3 +260,4 @@ class OTPSession(Base):
     otp_code = Column(String)
     expires_at = Column(DateTime)
     is_used = Column(Boolean, default=False)
+    failed_attempts = Column(Integer, default=0, server_default="0", nullable=False)

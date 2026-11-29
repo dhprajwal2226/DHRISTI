@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, LogOut, FileText, Database, ShieldAlert, Users, PlusCircle, Search, Clock, CheckCircle2, XCircle, ArrowRight, ShieldCheck } from 'lucide-react';
+import { formatApiDate, formatApiDateTime, formatLocalInput } from '../lib/utils';
+import { getCurrentRole, canApproveOrReject, canViewAuditLogs, readApiError } from '../lib/auth';
 
 const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   const [cases, setCases] = useState<any[]>([]);
@@ -10,10 +12,9 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   const [rejectionReason, setRejectionReason] = useState('');
   const [firData, setFirData] = useState({
     fir_number: '',
-    station_id: 'PS-CENTRAL-01',
     district: '',
     state: '',
-    date_of_registration: new Date().toISOString().slice(0, 16),
+    date_of_registration: formatLocalInput(new Date()),
     offence_sections: '',
     complainant_info: '',
     incident_date: '',
@@ -23,6 +24,11 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const navigate = useNavigate();
+
+  // UI visibility only; the backend enforces every permission.
+  const role = getCurrentRole();
+  const showApprove = canApproveOrReject(role);
+  const showAudit = canViewAuditLogs(role);
 
   const fetchCases = async () => {
     try {
@@ -60,23 +66,59 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
     setAuth(false);
   };
 
+  // Turns a FastAPI error body into readable text (string detail, 422 list, or anything else).
+  const formatApiError = (err: any): string => {
+    const detail = err?.detail;
+    if (typeof detail === 'string' && detail.trim()) return detail;
+    if (Array.isArray(detail) && detail.length > 0) {
+      return detail.map((d: any) => {
+        if (d && typeof d === 'object' && typeof d.msg === 'string') {
+          const loc = Array.isArray(d.loc) ? d.loc[d.loc.length - 1] : null;
+          return loc !== null && loc !== undefined ? `${loc}: ${d.msg}` : d.msg;
+        }
+        return typeof d === 'string' ? d : JSON.stringify(d);
+      }).join('\n');
+    }
+    if (detail !== undefined && detail !== null) return JSON.stringify(detail);
+    try { return JSON.stringify(err); } catch { return 'Unknown error'; }
+  };
   const handleFileFir = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Empty -> null. Otherwise the browser-local datetime-local value becomes a UTC ISO instant.
+    let incidentIso: string | null = null;
+    if (firData.incident_date) {
+      const d = new Date(firData.incident_date);
+      if (isNaN(d.getTime())) {
+        alert('Incident date & time is not a valid date. Please re-enter it.');
+        return;
+      }
+      incidentIso = d.toISOString();
+    }
+    // Registration: browser-local datetime-local text -> UTC ISO instant. Empty -> null.
+    let registrationIso: string | null = null;
+    if (firData.date_of_registration) {
+      const r = new Date(firData.date_of_registration);
+      if (isNaN(r.getTime())) {
+        alert('Date of registration is not a valid date. Please re-enter it.');
+        return;
+      }
+      registrationIso = r.toISOString();
+    }
+    const payload = { ...firData, date_of_registration: registrationIso, incident_date: incidentIso };
     try {
       const token = localStorage.getItem('token');
       const res = await fetch('http://localhost:8000/cases/file-fir', {
         method: 'POST',
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(firData)
+        body: JSON.stringify(payload)
       });
       if (res.ok) {
         setShowFileFirModal(false);
         setFirData({
           fir_number: '',
-          station_id: 'PS-CENTRAL-01',
           district: '',
           state: '',
-          date_of_registration: new Date().toISOString().slice(0, 16),
+          date_of_registration: formatLocalInput(new Date()),
           offence_sections: '',
           complainant_info: '',
           incident_date: '',
@@ -88,7 +130,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         alert('✓ FIR Submitted Successfully!\nStatus: PENDING SI APPROVAL');
       } else {
         const err = await res.json();
-        alert(`Failed to file FIR: ${err.detail || 'Unknown error'}`);
+        alert(`Failed to file FIR: ${formatApiError(err)}`);
       }
     } catch (e) {
       console.error(e);
@@ -108,8 +150,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         fetchCases();
         alert('✓ FIR Approved Successfully! Investigation can now begin.');
       } else {
-        const err = await res.json();
-        alert(`Approval failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Approval failed: ${await readApiError(res, 'Approval failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR approval');
@@ -134,8 +175,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
         fetchCases();
         alert('FIR status updated to REJECTED.');
       } else {
-        const err = await res.json();
-        alert(`Rejection failed: ${err.detail || 'Unauthorized'}`);
+        alert(`Rejection failed: ${await readApiError(res, 'Rejection failed')}`);
       }
     } catch (e) {
       alert('Network error during FIR rejection');
@@ -210,6 +250,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               <Database className="w-5 h-5" />
               <span>Dashboard</span>
             </button>
+            {showApprove && (
             <button onClick={() => navigate('/approvals')} className="w-full flex items-center justify-between px-3 py-2 text-yellow-400 hover:bg-yellow-950/20 rounded-lg font-medium transition-colors">
               <div className="flex items-center space-x-3">
                 <ShieldCheck className="w-5 h-5 text-yellow-400" />
@@ -221,6 +262,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                 </span>
               )}
             </button>
+            )}
             <button onClick={() => navigate('/cases')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
               <FileText className="w-5 h-5" />
               <span>All FIRs / Cases</span>
@@ -229,10 +271,12 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
               <ShieldAlert className="w-5 h-5" />
               <span>Evidence</span>
             </button>
-            <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
-              <Users className="w-5 h-5" />
-              <span>Audit Logs</span>
-            </button>
+            {showAudit && (
+              <button onClick={() => navigate('/ledger')} className="w-full flex items-center space-x-3 px-3 py-2 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg font-medium transition-colors">
+                <Users className="w-5 h-5" />
+                <span>Audit Logs</span>
+              </button>
+            )}
           </nav>
         </div>
         
@@ -314,7 +358,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
           </div>
 
           {/* SI Approval Review Section */}
-          {pendingFirs.length > 0 && (
+          {showApprove && pendingFirs.length > 0 && (
             <div className="bg-slate-900 border border-yellow-800/60 rounded-xl p-5 mb-8 bg-yellow-950/10">
               <div className="flex items-center justify-between mb-4 border-b border-yellow-800/40 pb-3">
                 <div className="flex items-center space-x-2">
@@ -334,7 +378,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                       </div>
                       <p className="text-sm font-semibold text-white truncate">{fir.offence_sections}</p>
                       <p className="text-xs text-slate-400 mt-1 line-clamp-2">{fir.description}</p>
-                      <p className="text-[11px] text-slate-500 mt-2">Station: {fir.station_id} | Registered: {new Date(fir.date_of_registration).toLocaleDateString()}</p>
+                      <p className="text-[11px] text-slate-500 mt-2">Station: {fir.station_id} | Registered: {formatApiDate(fir.date_of_registration)}</p>
                     </div>
                     <button 
                       onClick={() => setShowReviewModal(fir)}
@@ -372,7 +416,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                       <td className="px-6 py-4 font-medium text-white">{c.case_id_display}</td>
                       <td className="px-6 py-4 font-mono text-blue-400">{c.fir_number}</td>
                       <td className="px-6 py-4">{c.offence_sections}</td>
-                      <td className="px-6 py-4">{new Date(c.date_of_registration).toLocaleDateString()}</td>
+                      <td className="px-6 py-4">{formatApiDate(c.date_of_registration)}</td>
                       <td className="px-6 py-4">
                         {renderStatusBadge(c.fir_status)}
                       </td>
@@ -417,10 +461,6 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                   <label className="block text-xs font-semibold mb-1 text-slate-400 uppercase tracking-wider">FIR Number *</label>
                   <input required type="text" value={firData.fir_number} onChange={e => setFirData({...firData, fir_number: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white font-mono" placeholder="FIR-2026-00123"/>
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold mb-1 text-slate-400 uppercase tracking-wider">Police Station *</label>
-                  <input required type="text" value={firData.station_id} onChange={e => setFirData({...firData, station_id: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white" placeholder="PS-CENTRAL-01"/>
-                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -441,7 +481,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1 text-slate-400 uppercase tracking-wider">Incident Date & Time</label>
-                  <input type="text" value={firData.incident_date} onChange={e => setFirData({...firData, incident_date: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white" placeholder="e.g. 24 Sep 2026, 22:30"/>
+                  <input type="datetime-local" value={firData.incident_date} onChange={e => setFirData({...firData, incident_date: e.target.value})} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-blue-500 text-white"/>
                 </div>
               </div>
 
@@ -475,7 +515,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
       )}
 
       {/* SI Review Modal */}
-      {showReviewModal && (
+      {showApprove && showReviewModal && (
         <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
           <div className="bg-slate-900 border border-yellow-800/60 rounded-xl w-full max-w-2xl overflow-hidden">
             <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-yellow-950/30">
@@ -502,7 +542,7 @@ const Dashboard = ({ setAuth }: { setAuth: (val: boolean) => void }) => {
                 </div>
                 <div>
                   <p className="text-xs text-slate-500 uppercase font-semibold">Date Registered</p>
-                  <p className="font-semibold text-white">{new Date(showReviewModal.date_of_registration).toLocaleString()}</p>
+                  <p className="font-semibold text-white">{formatApiDateTime(showReviewModal.date_of_registration)}</p>
                 </div>
                 <div className="col-span-2">
                   <p className="text-xs text-slate-500 uppercase font-semibold">Offence / Sections</p>

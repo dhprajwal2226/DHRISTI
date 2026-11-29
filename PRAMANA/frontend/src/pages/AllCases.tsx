@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Shield, ArrowLeft, Search, Clock, CheckCircle2, XCircle } from 'lucide-react';
+import { formatApiDate } from '../lib/utils';
 
 const AllCases = () => {
   const [cases, setCases] = useState<any[]>([]);
@@ -119,7 +120,7 @@ const AllCases = () => {
                     <td className="px-6 py-4 font-medium text-white">{c.case_id_display}</td>
                     <td className="px-6 py-4 font-mono text-blue-400">{c.fir_number}</td>
                     <td className="px-6 py-4">{c.offence_sections}</td>
-                    <td className="px-6 py-4">{new Date(c.date_of_registration).toLocaleDateString()}</td>
+                    <td className="px-6 py-4">{formatApiDate(c.date_of_registration)}</td>
                     <td className="px-6 py-4">
                       {renderStatusBadge(c.fir_status)}
                     </td>

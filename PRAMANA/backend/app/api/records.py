@@ -2,14 +2,15 @@ from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models.domain import (
-    Case, User, ITRecord, CDRRecord, FinancialRecord, 
-    VehicleRecord, LocationRecord, StatementRecord, AuditLog, FIRStatus
+    Case, User, ITRecord, CDRRecord, FinancialRecord, CCTVRecord,
+    VehicleRecord, LocationRecord, StatementRecord, AuditLog, FIRStatus, Evidence
 )
 from app.schemas.domain import (
     ITRecordCreate, CDRRecordCreate, FinancialRecordCreate,
     CCTVRecordCreate, VehicleRecordCreate, LocationRecordCreate, StatementRecordCreate
 )
 from app.security.auth import get_current_active_user
+from app.security.case_access import authorize_case_or_404
 from app.services.audit_service import audit_service
 from datetime import datetime
 
@@ -28,7 +29,7 @@ def ensure_investigation_active(case: Case):
 @router.post("/{case_id}/it-records")
 def create_it_record(case_id: int, data: ITRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = ITRecord(
@@ -48,7 +49,7 @@ def create_it_record(case_id: int, data: ITRecordCreate, req: Request, db: Sessi
 @router.post("/{case_id}/cdr")
 def create_cdr_record(case_id: int, data: CDRRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = CDRRecord(
@@ -69,7 +70,7 @@ def create_cdr_record(case_id: int, data: CDRRecordCreate, req: Request, db: Ses
 @router.post("/{case_id}/financial")
 def create_financial_record(case_id: int, data: FinancialRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = FinancialRecord(
@@ -90,9 +91,19 @@ def create_financial_record(case_id: int, data: FinancialRecordCreate, req: Requ
 @router.post("/{case_id}/cctv")
 def create_cctv_record(case_id: int, data: CCTVRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
-    
+
+    # A supplied evidence reference must exist AND belong to this same case.
+    # Same generic 404 for both cases so other cases' evidence IDs are not revealed.
+    if data.evidence_ref_id is not None:
+        linked_evidence = db.query(Evidence).filter(
+            Evidence.id == data.evidence_ref_id,
+            Evidence.case_id == case_id
+        ).first()
+        if not linked_evidence:
+            raise HTTPException(status_code=404, detail="Evidence not found")
+
     record = CCTVRecord(
         case_id=case_id, camera_id=data.camera_id, location=data.location,
         capture_timestamp=data.capture_timestamp, description=data.description,
@@ -111,7 +122,7 @@ def create_cctv_record(case_id: int, data: CCTVRecordCreate, req: Request, db: S
 @router.post("/{case_id}/vehicles")
 def create_vehicle_record(case_id: int, data: VehicleRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = VehicleRecord(
@@ -131,7 +142,7 @@ def create_vehicle_record(case_id: int, data: VehicleRecordCreate, req: Request,
 @router.post("/{case_id}/locations")
 def create_location_record(case_id: int, data: LocationRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = LocationRecord(
@@ -151,7 +162,7 @@ def create_location_record(case_id: int, data: LocationRecordCreate, req: Reques
 @router.post("/{case_id}/statements")
 def create_statement_record(case_id: int, data: StatementRecordCreate, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     ensure_investigation_active(case)
     
     record = StatementRecord(
@@ -170,9 +181,9 @@ def create_statement_record(case_id: int, data: StatementRecordCreate, req: Requ
     return record
 
 @router.get("/{case_id}/records")
-def get_case_records(case_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
+def get_case_records(case_id: int, req: Request, db: Session = Depends(get_db), current_user: User = Depends(get_current_active_user)):
     case = db.query(Case).filter(Case.id == case_id).first()
-    if not case: raise HTTPException(status_code=404, detail="Case not found")
+    authorize_case_or_404(db, case, current_user, req, "records access")
     
     return {
         "it_records": case.it_records,

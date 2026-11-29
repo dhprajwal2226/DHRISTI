@@ -1,12 +1,19 @@
 import { useState, useEffect } from 'react';
-import { Shield, ArrowLeft, Activity, Link as LinkIcon, Clock, User, CheckCircle, AlertTriangle, Filter, RefreshCw, Check } from 'lucide-react';
+import { Shield, ArrowLeft, Activity, Link as LinkIcon, Clock, User, CheckCircle, AlertTriangle, Filter, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import { formatApiDateTime } from '../lib/utils';
+import { API_BASE, authHeaders, readApiError, NETWORK_ERROR_MESSAGE, getCurrentRole, canViewAuditLogs } from '../lib/auth';
 
 const LedgerView = () => {
   const navigate = useNavigate();
   const [logs, setLogs] = useState<any[]>([]);
   const [verificationStatus, setVerificationStatus] = useState<any>(null);
   const [isVerifying, setIsVerifying] = useState(false);
+  const [logsError, setLogsError] = useState('');
+  const [verifyError, setVerifyError] = useState('');
+
+  // UI visibility only; /audit/logs and /audit/verify are Supervisor/Admin on the backend.
+  const allowed = canViewAuditLogs(getCurrentRole());
   
   // Filter States
   const [filterAction, setFilterAction] = useState('');
@@ -16,45 +23,65 @@ const LedgerView = () => {
 
   const fetchLedger = async () => {
     try {
-      const token = localStorage.getItem('token');
       const queryParams = new URLSearchParams();
       if (filterAction) queryParams.append('action', filterAction);
       if (filterOfficer) queryParams.append('officer_id', filterOfficer);
       if (filterCase) queryParams.append('case_id', filterCase);
       if (filterResult) queryParams.append('result', filterResult);
 
-      const res = await fetch(`http://localhost:8000/audit/logs?${queryParams.toString()}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await fetch(`${API_BASE}/audit/logs?${queryParams.toString()}`, { headers: authHeaders() });
       if (res.ok) {
         setLogs(await res.json());
+        setLogsError('');
+      } else {
+        setLogs([]);
+        setLogsError(await readApiError(res, 'Could not load audit logs'));
       }
     } catch (e) {
       console.error("Failed to fetch ledger logs", e);
+      setLogs([]);
+      setLogsError(NETWORK_ERROR_MESSAGE);
     }
   };
 
   const handleVerifyChain = async () => {
     setIsVerifying(true);
     try {
-      const token = localStorage.getItem('token');
-      const res = await fetch(`http://localhost:8000/audit/verify`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
+      const res = await fetch(`${API_BASE}/audit/verify`, { headers: authHeaders() });
       if (res.ok) {
         setVerificationStatus(await res.json());
+        setVerifyError('');
+      } else {
+        setVerificationStatus(null);
+        setVerifyError(await readApiError(res, 'Could not verify the audit chain'));
       }
     } catch (e) {
       console.error("Failed to verify audit chain", e);
+      setVerificationStatus(null);
+      setVerifyError(NETWORK_ERROR_MESSAGE);
     } finally {
       setIsVerifying(false);
     }
   };
 
   useEffect(() => {
+    if (!allowed) return;
     fetchLedger();
     handleVerifyChain();
   }, [filterAction, filterOfficer, filterCase, filterResult]);
+
+  if (!allowed) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
+        <div role="alert" className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-xl p-6 text-center space-y-4">
+          <Shield className="w-10 h-10 text-slate-500 mx-auto" />
+          <h2 className="text-white font-bold text-lg">Audit ledger unavailable</h2>
+          <p className="text-sm text-slate-400">The audit ledger is available to Department Supervisors and System Administrators only.</p>
+          <button onClick={() => navigate(-1)} className="px-4 py-2 text-sm text-slate-300 hover:text-white border border-slate-700 rounded-lg transition-colors">Go Back</button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-300">
@@ -88,6 +115,13 @@ const LedgerView = () => {
 
       <div className="max-w-7xl mx-auto p-4 lg:p-8 space-y-6">
         
+        {(logsError || verifyError) && (
+          <div role="alert" className="bg-red-950/40 border border-red-800/60 text-red-300 rounded-xl px-4 py-3 text-sm space-y-1">
+            {logsError && <p className="whitespace-pre-line">Audit logs: {logsError}</p>}
+            {verifyError && <p className="whitespace-pre-line">Chain verification: {verifyError}</p>}
+          </div>
+        )}
+
         {/* Verification Banner */}
         {verificationStatus && (
           <div className={`p-4 rounded-xl border flex items-center justify-between ${
@@ -198,7 +232,7 @@ const LedgerView = () => {
                   <tr key={log.id} className="hover:bg-slate-800/50 transition-colors">
                     <td className="px-6 py-4 whitespace-nowrap text-slate-400 flex items-center">
                       <Clock className="w-3.5 h-3.5 mr-2 text-slate-500" />
-                      {new Date(log.timestamp).toLocaleString()}
+                      {formatApiDateTime(log.timestamp)}
                     </td>
                     <td className="px-6 py-4">
                       <span className={`px-2 py-1 rounded text-xs font-semibold ${

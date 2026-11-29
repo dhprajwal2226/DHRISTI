@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional, List
 from datetime import datetime
 from app.models.domain import RoleEnum, CaseStatus, EvidenceStatus
@@ -47,6 +47,47 @@ class CaseCreate(BaseModel):
     incident_location: Optional[str] = None
     description: Optional[str] = None
     priority: str = "Medium"
+
+def _strip_required(v):
+    if not isinstance(v, str):
+        raise ValueError("must be text")
+    v = v.strip()
+    if not v:
+        raise ValueError("must not be blank")
+    return v
+
+
+class FIRCreate(CaseCreate):
+    """Body for filing an FIR: fir_number, district and state are mandatory."""
+    fir_number: str
+    district: str
+    state: str
+
+    @field_validator("fir_number", "district", "state")
+    @classmethod
+    def _required_text(cls, v):
+        return _strip_required(v)
+
+
+class CaseUpdate(BaseModel):
+    """Partial update of a rejected FIR. Omitted fields are left unchanged.
+    station_id is deliberately absent; unknown keys are ignored."""
+    fir_number: str = None
+    district: str = None
+    state: str = None
+    priority: str = None
+    date_of_registration: Optional[datetime] = None
+    offence_sections: Optional[str] = None
+    complainant_info: Optional[str] = None
+    incident_date: Optional[datetime] = None
+    incident_location: Optional[str] = None
+    description: Optional[str] = None
+
+    @field_validator("fir_number", "district", "state", "priority", mode="before")
+    @classmethod
+    def _non_null_text(cls, v):
+        return _strip_required(v)
+
 
 class FIRRejectRequest(BaseModel):
     rejection_reason: Optional[str] = "FIR returned / rejected by Station Officer"

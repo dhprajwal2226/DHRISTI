@@ -2,16 +2,19 @@ import pytest
 import os
 import io
 import tempfile
+import uuid
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from app.main import app
 from app.database import Base, get_db
-from app.models.domain import User, Case, Evidence, AuditLog, RoleEnum, FIRStatus
+from app.models.domain import User, Officer, PoliceStation, Case, Evidence, AuditLog, RoleEnum, FIRStatus
 from app.security.auth import get_password_hash, create_access_token
 from app.services.audit_service import audit_service
 from app.services.integrity_service import integrity_service
+from app.services.storage import storage
+from minio.error import S3Error
 
 db_file = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 db_file.close()
@@ -31,28 +34,66 @@ app.dependency_overrides[get_db] = override_get_db
 
 client = TestClient(app)
 
+STORE = {}
+
+
+class FakeResp:
+    def __init__(self, data):
+        self._d = data
+
+    def read(self):
+        return self._d
+
+    def close(self):
+        pass
+
+    def release_conn(self):
+        pass
+
+
+@pytest.fixture(autouse=True)
+def fake_storage(monkeypatch):
+    STORE.clear()
+
+    def up(stream, file_size, content_type, extension):
+        name = f"{uuid.uuid4().hex}{extension}"
+        STORE[name] = stream.read()
+        return name
+
+    def down(name):
+        if name not in STORE:
+            raise S3Error(None, "NoSuchKey", "missing", "res", "rid", "hid")
+        return FakeResp(STORE[name])
+
+    monkeypatch.setattr(storage, "upload_stream", up)
+    monkeypatch.setattr(storage, "download_stream", down)
+
 @pytest.fixture(scope="module", autouse=True)
 def setup_db():
+    app.dependency_overrides[get_db] = override_get_db
     Base.metadata.create_all(bind=engine)
     
     db = TestingSessionLocal()
-    user = User(
-        officer_id="OFF-TEST-101",
-        mobile_number="9999999999",
-        hashed_password=get_password_hash("password123"),
-        role=RoleEnum.IO,
-        is_active=True
-    )
-    si_user = User(
-        officer_id="SI-TEST-201",
-        mobile_number="8888888888",
-        hashed_password=get_password_hash("password123"),
-        role=RoleEnum.SO,
-        is_active=True
-    )
-    db.add(user)
-    db.add(si_user)
+    station = PoliceStation(name="Test Station", district="Central", state="State")
+    db.add(station)
     db.commit()
+
+    def mk(oid, mobile, role):
+        u = User(
+            officer_id=oid,
+            mobile_number=mobile,
+            hashed_password=get_password_hash("password123"),
+            role=role,
+            is_active=True,
+        )
+        db.add(u)
+        db.commit()
+        db.add(Officer(user_id=u.id, station_id=station.id, name=oid, rank="X"))
+        db.commit()
+
+    mk("OFF-TEST-101", "9999999999", RoleEnum.IO)
+    mk("SI-TEST-201", "8888888888", RoleEnum.SO)
+    mk("SUP-TEST-301", "7777777777", RoleEnum.SUPERVISOR)
     db.close()
     yield
     Base.metadata.drop_all(bind=engine)
@@ -67,6 +108,10 @@ def get_si_auth_header():
     token = create_access_token(data={"sub": "SI-TEST-201", "role": "Station Officer"})
     return {"Authorization": f"Bearer {token}"}
 
+def get_sup_auth_header():
+    token = create_access_token(data={"sub": "SUP-TEST-301", "role": "Department Supervisor"})
+    return {"Authorization": f"Bearer {token}"}
+
 def test_audit_chain_verification():
     db = TestingSessionLocal()
     user = db.query(User).filter(User.officer_id == "OFF-TEST-101").first()
@@ -74,7 +119,7 @@ def test_audit_chain_verification():
     audit_service.record_event(db, action="CASE_CREATED", user=user, case_id="PRM-2026-TEST", description="Test event 2")
     db.commit()
 
-    res = client.get("/audit/verify", headers=get_auth_header())
+    res = client.get("/audit/verify", headers=get_sup_auth_header())
     assert res.status_code == 200
     data = res.json()
     assert data["valid"] is True, f"Audit verification failed: {data}"
@@ -85,7 +130,7 @@ def test_audit_chain_verification():
     log1.action = "TAMPERED_ACTION"
     db.commit()
 
-    res_tampered = client.get("/audit/verify", headers=get_auth_header())
+    res_tampered = client.get("/audit/verify", headers=get_sup_auth_header())
     assert res_tampered.status_code == 200
     data_tampered = res_tampered.json()
     assert data_tampered["valid"] is False
@@ -110,7 +155,7 @@ def test_fir_workflow_and_authorization():
         "priority": "High"
     }
     res = client.post("/cases/file-fir", json=fir_payload, headers=headers)
-    assert res.status_code == 200
+    assert res.status_code == 200, res.text
     case_data = res.json()
     case_id = case_data["id"]
     assert case_data["fir_status"] == "PENDING_SI_APPROVAL"
@@ -125,10 +170,15 @@ def test_fir_workflow_and_authorization():
     )
     assert ev_res.status_code == 403
 
-    # 3. Approve FIR as SI (auto-activates investigation)
+    # 3. Approve FIR as SI -> APPROVED (approval no longer auto-starts investigation)
     approve_res = client.post(f"/cases/{case_id}/approve", headers=si_headers)
-    assert approve_res.status_code == 200
-    assert approve_res.json()["fir_status"] == "INVESTIGATION_ACTIVE"
+    assert approve_res.status_code == 200, approve_res.text
+    assert approve_res.json()["fir_status"] == "APPROVED"
+
+    # 4. Separate start-investigation request (SO of the case's station)
+    start_res = client.post(f"/cases/{case_id}/start-investigation", headers=si_headers)
+    assert start_res.status_code == 200, start_res.text
+    assert start_res.json()["fir_status"] == "INVESTIGATION_ACTIVE"
 
     # 5. Evidence upload now succeeds
     ev_res_ok = client.post(
@@ -180,9 +230,8 @@ def test_evidence_verification_and_tampering():
     db.close()
 
     # Simulate tampered file content by modifying underlying file in storage
-    from app.services.storage import storage
     tampered_bytes = b"TAMPERED EVIDENCE CONTENT 99999"
-    storage.client.put_object(storage.bucket, storage_ref, data=io.BytesIO(tampered_bytes), length=len(tampered_bytes), content_type="text/plain")
+    STORE[storage_ref] = tampered_bytes
 
     # Verify again -> INTEGRITY VIOLATION
     verify_res_tampered = client.post(f"/cases/{case_id}/evidence/{evidence_id}/verify", headers=headers)
