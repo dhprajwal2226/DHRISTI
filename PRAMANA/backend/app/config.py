@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     MINIO_BUCKET: str = "pramana-evidence"
     MINIO_SECURE: bool = False
 
+    # Evidence storage backend: "minio" (default) or "local" (persistent folder on disk)
+    STORAGE_BACKEND: str = "minio"
+    # Used when STORAGE_BACKEND=local. Keep it OUTSIDE the Git repository.
+    # If empty, the local backend uses ~/pramana-evidence
+    EVIDENCE_STORAGE_DIR: str = ""
+
     class Config:
         env_file = ".env"
 
