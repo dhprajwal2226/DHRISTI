@@ -14,7 +14,7 @@ from app.schemas.domain import EvidenceOut
 from app.security.auth import get_current_active_user, require_roles
 from app.security.case_access import authorize_case_or_404
 from app.config import settings
-from app.services.storage import storage
+from app.services.storage import storage, StorageObjectNotFound
 from app.services.audit_service import audit_service
 from app.services.integrity_service import integrity_service
 
@@ -239,6 +239,8 @@ def verify_evidence(case_id: int, evidence_id: int, req: Request, db: Session = 
         finally:
             response.close()
             response.release_conn()
+    except StorageObjectNotFound:
+        missing = True
     except S3Error as e:
         if e.code in MISSING_OBJECT_CODES:
             missing = True
